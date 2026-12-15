@@ -41,6 +41,8 @@ Polish
 - The clock follows a daylight-saving change while Home stays on screen.
 - A new install goes after the last shown app, not behind the hidden ones, so it stays put when
   edit mode shows them.
+- An input keeps its device's name while the device sleeps: a Switch 2 leaves HDMI-CEC in sleep mode,
+  and its input went back to "HDMI 3".
 
 Install
 - `install.sh` upgrades in place, with no reboot, and leaves the app on screen in front.
