@@ -1378,6 +1378,54 @@ static void on_launchpoints(cJSON *root, const char *raw) {
 typedef struct { char app[160], name[160], label[80], icon[512]; } Input;
 static Input inputs[16];
 static int ninputs;
+
+/* A device that sleeps off HDMI-CEC (a Switch 2) leaves its input with only "HDMI 3", so keep
+ * the last name it gave for as long as its cable stays in. Saved, so a restart keeps it too. */
+#define NAMES_PATH "/var/lib/homenative/names"
+static struct { char id[32], name[160]; } names[16];
+static int nnames;
+static const char *name_known(const char *id) {
+    for (int i = 0; i < nnames; i++) if (!strcmp(names[i].id, id)) return names[i].name;
+    return "";
+}
+static void names_load(void) {
+    FILE *f = fopen(NAMES_PATH, "r");
+    if (!f) return;
+    char line[256];
+    while (nnames < 16 && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *tab = strchr(line, '\t');
+        if (!tab || tab == line || tab - line >= (long)sizeof names[0].id || !tab[1]) continue;
+        memcpy(names[nnames].id, line, tab - line);
+        names[nnames].id[tab - line] = 0;
+        scpy(names[nnames].name, sizeof names[nnames].name, tab + 1);
+        nnames++;
+    }
+    fclose(f);
+}
+static void names_save(void) {
+    mkdir("/var/lib/homenative", 0755);
+    FILE *f = fopen(NAMES_PATH ".tmp", "w");
+    if (!f) { logf_("names: cannot write %s", NAMES_PATH); return; }
+    for (int i = 0; i < nnames; i++) fprintf(f, "%s\t%s\n", names[i].id, names[i].name);
+    if (fclose(f) == 0) rename(NAMES_PATH ".tmp", NAMES_PATH);
+}
+/* name "" forgets the input's name */
+static void name_set(const char *id, const char *name) {
+    if (!strcmp(name_known(id), name) || strlen(id) >= sizeof names[0].id) return;
+    int i = 0;
+    while (i < nnames && strcmp(names[i].id, id)) i++;
+    if (!*name) names[i] = names[--nnames];
+    else {
+        if (i == nnames) {
+            if (nnames >= 16) return;
+            scpy(names[nnames++].id, sizeof names[0].id, id);
+        }
+        scpy(names[i].name, sizeof names[i].name, name);
+    }
+    logf_("input %s: name \"%s\"", id, name);
+    names_save();
+}
 static char channel_mode[40] = "";
 static int airplay_on;
 
@@ -1392,8 +1440,10 @@ static void on_inputs(cJSON *root, const char *raw) {
         /* LG's rule (ConnectionsInterfaces.qml): only inputs with something plugged in */
         cJSON *plug = cJSON_GetObjectItem(d, "hdmiPlugIn");
         if (!cJSON_IsTrue(cJSON_GetObjectItem(d, "connected")) || (plug && !cJSON_IsTrue(plug)) ||
-            cJSON_IsTrue(cJSON_GetObjectItem(d, "dongleConnected")) || ninputs >= 16)
+            cJSON_IsTrue(cJSON_GetObjectItem(d, "dongleConnected")) || ninputs >= 16) {
+            name_set(jstr(d, "id"), ""); /* unplugged: the next device there names itself */
             continue;
+        }
         Input *in = &inputs[ninputs++];
         scpy(in->app, sizeof in->app, jstr(d, "appId"));
         /* the device's own HDMI-CEC name when it gives one (LG's getOSDName); else, unless the
@@ -1405,7 +1455,10 @@ static void on_inputs(cJSON *root, const char *raw) {
             if (!*name) name = jstr(sub, "osdName");
             if (!*found) found = jstr(sub, "labelName");
         }
-        if (!*name && !cJSON_IsTrue(cJSON_GetObjectItem(d, "modified"))) name = found;
+        int renamed = cJSON_IsTrue(cJSON_GetObjectItem(d, "modified"));
+        if (*name) name_set(jstr(d, "id"), name);
+        else if (!renamed) name = name_known(jstr(d, "id"));
+        if (!*name && !renamed) name = found;
         if (!*name) name = jstr(d, "label");
         scpy(in->name, sizeof in->name, *name ? name : jstr(d, "id"));
         /* "HDMI_1" -> "HDMI 1", the port under the name on LG's cards */
@@ -3143,6 +3196,7 @@ int main(int argc, char **argv) {
 
     decoder_start();
     hidden_load();
+    names_load();
     if (access(HINTED_PATH, F_OK) == 0) hint_state = HINT_DONE;
     build_top();
     luna_init();
