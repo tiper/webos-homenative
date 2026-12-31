@@ -34,7 +34,7 @@ fi
 
 # Home is already running: LG's, resumed by the snapshot boot ~14 s in, before any of these
 # hooks. Swap it for ours right away. It is brought to the front only if Home was there, so live
-# TV or HDMI is never interrupted; otherwise ours is preloaded hidden (SAM would only start Home
+# TV or HDMI is never interrupted; otherwise ours is preloaded behind it (SAM would only start Home
 # itself at ~70 s). A second look a little later catches anything that brought LG's back.
 log "mounted"
 foreground() {
@@ -56,11 +56,22 @@ swap_if_lg() {
       luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home"}' >/dev/null 2>&1
   fi
 }
-# Start ours in the background, as SAM itself does later in boot, so Home is ready at once.
+# Start ours in the background, as SAM itself does later in boot, so Home is ready at once. A
+# preload still takes the front from the app on screen (Live TV or HDMI at power-on, even with
+# Home Auto Launch off), so that app gets it back as soon as Home has it.
 preload() {
   [ -z "$(pidof com.webos.app.home)" ] || return 0
+  was=$(foreground)
   log "preloading"
   luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home","preload":"full"}' >/dev/null 2>&1
+  [ -n "$was" ] && [ "$was" != "com.webos.app.home" ] || return 0
+  end=$(($(date +%s) + 4))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    [ "$(foreground)" = "com.webos.app.home" ] || continue
+    log "giving the front back to $was"
+    luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$was\"}" >/dev/null 2>&1
+    break
+  done
 }
 (
   i=0
@@ -74,8 +85,7 @@ preload() {
 
 # SAM doesn't restart a Home that dies behind another app or in standby, and waking the TV doesn't
 # either, so Home stays gone until someone presses the Home key and waits for a cold start. Two
-# looks a little apart, so this doesn't race SAM, and it ends once the mounts are lifted. A preload
-# takes the front from the app on screen, so that app gets it back.
+# looks a little apart, so this doesn't race SAM, and it ends once the mounts are lifted.
 W=/tmp/homenative-watch
 kill "$(cat $W 2>/dev/null)" 2>/dev/null
 (
@@ -85,16 +95,7 @@ kill "$(cat $W 2>/dev/null)" 2>/dev/null
     gone=$((gone + 1))
     [ $gone -lt 2 ] && continue
     gone=0
-    fg=$(foreground)
     preload
-    [ -n "$fg" ] && [ "$fg" != "com.webos.app.home" ] || continue
-    end=$(($(date +%s) + 4))
-    while [ "$(date +%s)" -lt "$end" ]; do
-      [ "$(foreground)" = "com.webos.app.home" ] || continue
-      log "giving the front back to $fg"
-      luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$fg\"}" >/dev/null 2>&1
-      break
-    done
   done
 ) </dev/null >/dev/null 2>&1 &
 echo $! > $W

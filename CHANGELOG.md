@@ -43,6 +43,8 @@ Polish
   edit mode shows them.
 - An input keeps its device's name while the device sleeps: a Switch 2 leaves HDMI-CEC in sleep mode,
   and its input went back to "HDMI 3".
+- Turning the TV on goes to Live TV or the last input again, not Home: getting Home ready at boot
+  took the screen.
 
 Install
 - `install.sh` upgrades in place, with no reboot, and leaves the app on screen in front.
