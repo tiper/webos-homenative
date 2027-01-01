@@ -9,8 +9,6 @@ Stability
   log.
 - Home restarts if it loses the display connection or can't reach the system bus, instead of
   staying up with nothing working.
-- A Home that dies behind an app comes back within a minute, or within a minute of waking if the
-  TV went to standby first. webOS doesn't restart it, even on wake.
 - A subscription that can't start at boot keeps trying, and data missing at boot is asked for again
   rather than 30 minutes later.
 - Fixed a stack overflow on very long names (the delete dialog).
@@ -43,6 +41,8 @@ Polish
   edit mode shows them.
 - An input keeps its device's name while the device sleeps: a Switch 2 leaves HDMI-CEC in sleep mode,
   and its input went back to "HDMI 3".
+- Turning the TV on goes to Live TV or the last input, not Home. Nothing starts Home in the
+  background any more, since that showed it for a moment: it starts at the first Home key press.
 
 Install
 - `install.sh` upgrades in place, with no reboot, and leaves the app on screen in front.

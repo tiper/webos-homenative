@@ -3,8 +3,9 @@
 Things this code does that only the TV can confirm. Run after installing a new build (the bind
 mount keeps the old binary until a reboot).
 
-1. **Starts as Home.** `scripts/dev/bootcheck.sh`: Home's pid runs our md5, about 46 s after boot,
-   and `/tmp/homenative-hook.log` shows "killing LG Home", then "preloading".
+1. **Starts as Home.** After a cold boot from Live TV, `/tmp/homenative-hook.log` shows "killing LG
+   Home" and Live TV stays in front, with no moment of Home. Home isn't running until the Home key;
+   then `scripts/dev/bootcheck.sh` shows Home's pid running our md5.
 2. **Images decode off the main thread.** The wallpaper and icons appear; with
    `/var/lib/homenative/verbose` the log has `img: ... ms` lines and no `decoder thread` error.
    Opening Recents after using a few apps shows no hitch, and a card's picture changes after
@@ -19,12 +20,11 @@ mount keeps the old binary until a reboot).
 6. **Memory.** `scripts/dev/memcheck.sh` and `scripts/dev/memopen.sh`, as before (Home about 12 MB
    proportional set size when open).
 
-7. **Safety net.** Install a build that exits at once, then reboot: Home restarts four times, then
-   LG's Home appears, `/var/lib/homenative/failed` holds the build's md5, and after another reboot
+7. **Safety net.** Install a build that exits at once, then reboot and press Home four times: each
+   start fails, then LG's Home appears, `/var/lib/homenative/failed` holds the build's md5, and after another reboot
    the hook log says `this build failed`. Installing a good build clears it.
 8. **Watchdog.** `kill -STOP` then `-CONT` after 90 s: Home dies, its log ends in `fatal signal 14` with
-   `pc` and `lr` lines and the main thread's stack, and the hook's watcher restarts it within about
-   a minute. The log moves to `/tmp/homenative.log.prev`.
+   `pc` and `lr` lines and the main thread's stack, and the next Home key press starts it again. The log moves to `/tmp/homenative.log.prev`.
 9. **Sleeping while hidden.** With an app in front, Home's voluntary context
    switches stay near 1 a second (about 100 before), and the log says `sleeping on the Wayland
    socket`, with no `stays readable` line. Home key response is unchanged.
@@ -39,9 +39,8 @@ mount keeps the old binary until a reboot).
 14. **Panel off.** Start Home while the panel is off and the CPU is still running, before Suspend:
     it stays up past 90 s. If the first frame blocked with the panel off, the watchdog would end it
     here. In Suspend the CPU stops, so nothing can be started or killed there.
-15. **Home comes back.** `kill -9` Home with Live TV on: about a minute later it is running again
-    and Live TV is not left covered. `kill -9` Home and power the TV off within a second: within a
-    minute of waking it is running again. `/tmp/homenative-hook.log` says `preloading` both times.
+15. **Nothing starts Home behind your back.** `kill -9` Home with Live TV on: it stays gone, Live TV
+    is never covered, and the next Home key press starts it. The same after waking from standby.
 16. **Other scripts.** An app with a Japanese or Thai title shows real letters.
 
 The host test (`tests/host/run.sh [seeds] [frames]`) runs the real `src/home.c` against a fake TV
