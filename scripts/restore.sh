@@ -11,7 +11,7 @@ grep -q " $H " /proc/mounts && umount -l "$H"
 # lift our empty checkpoint covers (tmpfs, possibly stacked)
 while grep " $CP " /proc/mounts | tail -1 | grep -q "^tmpfs"; do umount -l "$CP" || break; done
 # the hook keeps LG's preload manager from starting Home: LG's may be preloaded again
-luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy \
+luna-send -n 1 -w 5000 luna://com.webos.service.preloadmanager/setPreloadPolicy \
   '{"application":{"id":"com.webos.app.home","isEnabled":true}}' >/dev/null 2>&1
 pid=$(pidof com.webos.app.home); [ -n "$pid" ] && kill -9 $pid
 sleep 2

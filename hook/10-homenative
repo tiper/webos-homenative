@@ -18,9 +18,9 @@ E=/tmp/homenative-checkpoint
 # LG's preload manager starts Home in the background later in boot. Ours comes to the front when
 # started that way, so it is kept off while ours is the Home. LG stores this setting, so anything
 # that leaves LG's Home in place turns it back on. The preload manager itself only starts ~55 s in,
-# and the call waits for it, so it isn't allowed to hold up this hook or the ones after it.
+# and the call waits for it, so it runs alongside the boot hooks, for at most 2 minutes.
 home_preload() {
-  luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy \
+  luna-send -n 1 -w 120000 luna://com.webos.service.preloadmanager/setPreloadPolicy \
     "{\"application\":{\"id\":\"com.webos.app.home\",\"isEnabled\":$1}}" </dev/null >/dev/null 2>&1 &
 }
 
@@ -37,7 +37,7 @@ if [ "$(cat /var/lib/homenative/failed 2>/dev/null)" = "$ours" ]; then
   exit 0
 fi
 
-grep -q " $H " /proc/mounts || mount --bind "$NH" "$H" || exit 0
+grep -q " $H " /proc/mounts || mount --bind "$NH" "$H" || { home_preload true; exit 0; }
 mkdir -p $E
 if ! grep " $CP " /proc/mounts | tail -1 | grep -q "^tmpfs .* ro,"; then
   mount --bind $E $CP && mount -o remount,bind,ro $CP
