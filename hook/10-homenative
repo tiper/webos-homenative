@@ -65,8 +65,9 @@ preload() {
   log "preloading"
   luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home","preload":"full"}' >/dev/null 2>&1
   [ -n "$was" ] && [ "$was" != "com.webos.app.home" ] || return 0
-  end=$(($(date +%s) + 4))
-  while [ "$(date +%s)" -lt "$end" ]; do
+  # uptime, not the clock: the TV may still be setting it this early in boot
+  end=$(($(cut -d. -f1 /proc/uptime) + 4))
+  while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
     [ "$(foreground)" = "com.webos.app.home" ] || continue
     log "giving the front back to $was"
     luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$was\"}" >/dev/null 2>&1
