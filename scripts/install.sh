@@ -36,8 +36,8 @@ rm -f /var/lib/homenative/disabled /var/lib/homenative/failed
 # /tmp is emptied at every boot: keep the way back next to the settings
 for f in uninstall.sh restore.sh; do [ -f "$D/$f" ] && cp "$D/$f" /var/lib/homenative/$f; done
 
-# Already the Home: the mount still holds the old binary, so point it at the new one and restart.
-# Nothing else on screen is touched: Home comes to the front only if it was there.
+# Already the Home: the mount still holds the old binary, so point it at the new one. Home is
+# started again only if it was on screen; otherwise the next Home key press starts the new build.
 H=/usr/bin/com.webos.app.home
 if grep -q " $H " /proc/mounts; then
   echo "== switching to the new build"
@@ -46,25 +46,13 @@ if grep -q " $H " /proc/mounts; then
   umount -l "$H" && mount --bind "$APP/homenative" "$H" || fail "cannot swap the mount: reboot to finish"
   pid=$(pidof com.webos.app.home); [ -n "$pid" ] && kill $pid
   sleep 2
-  if [ -z "$(pidof com.webos.app.home)" ]; then
-    if [ "$fg" = "com.webos.app.home" ]; then p='{"id":"com.webos.app.home"}'; else p='{"id":"com.webos.app.home","preload":"full"}'; fi
-    luna-send -n 1 luna://com.webos.applicationManager/launch "$p" >/dev/null 2>&1
-    if [ -n "$fg" ] && [ "$fg" != "com.webos.app.home" ]; then
-      end=$(($(date +%s) + 4))
-      while [ "$(date +%s)" -lt "$end" ]; do
-        now=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null |
-          sed -n 's/.*"appId": *"\([^"]*\)".*/\1/p')
-        if [ "$now" = "com.webos.app.home" ]; then
-          luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$fg\"}" >/dev/null 2>&1
-          break
-        fi
-      done
-    fi
+  if [ -z "$(pidof com.webos.app.home)" ] && [ "$fg" = "com.webos.app.home" ]; then
+    luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home"}' >/dev/null 2>&1
   fi
-  # the hook, again: its watch on Home starts now rather than at the next boot
+  # the hook, again, so what it sets up at boot matches the new build now
   sh $HOOKS/10-homenative
   echo
-  echo "Done. The new build is running."
+  echo "Done. The new build is installed."
 else
   echo
   echo "Done. Reboot the TV (reboot) and Home Native is the Home from then on."

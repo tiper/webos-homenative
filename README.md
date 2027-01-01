@@ -94,8 +94,9 @@ names show their letters, but not joined up or right to left.
    To upgrade later, run `install.sh` the same way, without the reboot. It switches to the new
    build in place.
 
-From then on Home Native is the TV's Home. It's on screen about 45 seconds after a cold boot,
-and the Home key opens it instantly. Nothing on the TV's read-only system partition is changed.
+From then on Home Native is the TV's Home. The first Home key press after power-on starts it in
+about a second, and after that the Home key opens it instantly. Nothing on the TV's read-only
+system partition is changed.
 
 ### Your own wallpaper
 
@@ -138,16 +139,21 @@ Homebrew Channel's `init.d`, about 40 seconds after boot. It:
 1. bind-mounts the app's binary over `/usr/bin/com.webos.app.home`;
 2. covers Home's CRIU checkpoint with an empty read-only tmpfs, so the system starts the binary
    fresh instead of restoring LG's saved process;
-3. closes LG's Home and preloads Home Native hidden in the background.
+3. closes LG's Home, and keeps LG's preload manager from starting Home in the background.
 
-The changes are mounts made at boot, so a reboot without the hook undoes them completely.
+Home Native starts at the first Home key press after power-on, in about a second. Nothing starts
+it in the background, because even a moment in front would cover Live TV or the input the TV
+turned on to.
+
+The mounts are made at boot, so a reboot without the hook undoes them. LG keeps the preload
+setting, which is harmless for its own Home, and `uninstall.sh` turns it back on.
 
 Home Native is the only Home on the TV while it runs, so it looks after itself. If it starts four
 times in a row, each lasting under ten minutes, without being told to quit, it lifts its mounts and becomes LG's Home in the same
 process, and the hook won't mount that build again until a different one is installed. A watchdog
 kills it if the main loop stops for 90 seconds, which counts as one of those starts. The previous
-log is kept at `/tmp/homenative.log.prev`, with a backtrace if it crashed. The boot hook also
-leaves a small watcher running, because webOS doesn't restart a Home that dies behind an app or in standby.
+log is kept at `/tmp/homenative.log.prev`, with a backtrace if it crashed. A Home that dies starts
+again at the next Home key press.
 
 As Home, the binary registers on the system bus as `com.webos.app.home`, which inherits Home's
 permissions. It also subscribes to `applicationManager/registerApp`, so each Home key press

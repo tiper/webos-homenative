@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 tiper
 # homenative: Home Native (the io.github.tiper.homenative app) as the TV's system Home.
-# Bind-mounts its binary over LG's /usr/bin/com.webos.app.home, so SAM, the Home key and power-on
-# start it, and covers Home's CRIU checkpoint with an empty read-only directory, so it is always
+# Bind-mounts its binary over LG's /usr/bin/com.webos.app.home, so SAM and the Home key start
+# it, and covers Home's CRIU checkpoint with an empty read-only directory, so it is always
 # cold-started (CRIU can neither restore LG's snapshot nor save one of ours). Nothing on the
 # read-only rootfs is changed.
-# Undo: delete this file and reboot. Off without deleting: touch /var/lib/homenative/disabled, reboot.
+# Undo: delete this file and reboot (uninstall.sh also lets LG preload its Home again). Off
+# without deleting: touch /var/lib/homenative/disabled, reboot.
 # Without the app installed this does nothing and LG's Home runs.
 
 NH=/media/developer/apps/usr/palm/applications/io.github.tiper.homenative/homenative
@@ -14,8 +15,17 @@ H=/usr/bin/com.webos.app.home
 CP=/mnt/lg/cmn_data/checkpoint/com.webos.app.home
 E=/tmp/homenative-checkpoint
 
-[ -f /var/lib/homenative/disabled ] && exit 0
-[ -x "$NH" ] || exit 0
+# LG's preload manager starts Home in the background later in boot. Ours comes to the front when
+# started that way, so it is kept off while ours is the Home. LG stores this setting, so anything
+# that leaves LG's Home in place turns it back on. The preload manager itself only starts ~55 s in,
+# and the call waits for it, so it isn't allowed to hold up this hook or the ones after it.
+home_preload() {
+  luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy \
+    "{\"application\":{\"id\":\"com.webos.app.home\",\"isEnabled\":$1}}" </dev/null >/dev/null 2>&1 &
+}
+
+[ -f /var/lib/homenative/disabled ] && { home_preload true; exit 0; }
+[ -x "$NH" ] || { home_preload true; exit 0; }
 
 ours=$(md5sum < "$NH")
 log() { echo "$(cut -d" " -f1 /proc/uptime) $*" >> /tmp/homenative-hook.log; }
@@ -23,6 +33,7 @@ log() { echo "$(cut -d" " -f1 /proc/uptime) $*" >> /tmp/homenative-hook.log; }
 # until a different build is installed.
 if [ "$(cat /var/lib/homenative/failed 2>/dev/null)" = "$ours" ]; then
   log "this build failed: leaving LG's Home"
+  home_preload true
   exit 0
 fi
 
@@ -31,11 +42,13 @@ mkdir -p $E
 if ! grep " $CP " /proc/mounts | tail -1 | grep -q "^tmpfs .* ro,"; then
   mount --bind $E $CP && mount -o remount,bind,ro $CP
 fi
+home_preload false
 
 # Home is already running: LG's, resumed by the snapshot boot ~14 s in, before any of these
-# hooks. Swap it for ours right away. It is brought to the front only if Home was there, so live
-# TV or HDMI is never interrupted; otherwise ours is preloaded behind it (SAM would only start Home
-# itself at ~70 s). A second look a little later catches anything that brought LG's back.
+# hooks. Swap it for ours right away. Ours is started only if Home was on screen: nothing starts it
+# in the background, since even a moment in front covers Live TV or the input the TV turned on
+# to. Otherwise it starts at the first Home key press. A second look a little later catches
+# anything that brought LG's back.
 log "mounted"
 foreground() {
   luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null |
@@ -56,48 +69,16 @@ swap_if_lg() {
       luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home"}' >/dev/null 2>&1
   fi
 }
-# Start ours in the background, as SAM itself does later in boot, so Home is ready at once. A
-# preload still takes the front from the app on screen (Live TV or HDMI at power-on, even with
-# Home Auto Launch off), so that app gets it back as soon as Home has it.
-preload() {
-  [ -z "$(pidof com.webos.app.home)" ] || return 0
-  was=$(foreground)
-  log "preloading"
-  luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.home","preload":"full"}' >/dev/null 2>&1
-  [ -n "$was" ] && [ "$was" != "com.webos.app.home" ] || return 0
-  # uptime, not the clock: the TV may still be setting it this early in boot
-  end=$(($(cut -d. -f1 /proc/uptime) + 4))
-  while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ]; do
-    [ "$(foreground)" = "com.webos.app.home" ] || continue
-    log "giving the front back to $was"
-    luna-send -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$was\"}" >/dev/null 2>&1
-    break
-  done
-}
 (
   i=0
   while [ -z "$(pidof com.webos.app.home)" ] && [ $i -lt 5 ]; do sleep 1; i=$((i + 1)); done
   swap_if_lg
-  preload
   sleep 20
   swap_if_lg
-  preload
 ) &
 
-# SAM doesn't restart a Home that dies behind another app or in standby, and waking the TV doesn't
-# either, so Home stays gone until someone presses the Home key and waits for a cold start. Two
-# looks a little apart, so this doesn't race SAM, and it ends once the mounts are lifted.
+# Earlier versions left a watcher that started Home again in the background: end it on upgrade.
 W=/tmp/homenative-watch
 kill "$(cat $W 2>/dev/null)" 2>/dev/null
-(
-  gone=0
-  while sleep 30 && grep -q " $H " /proc/mounts; do
-    if [ -n "$(pidof com.webos.app.home)" ]; then gone=0; continue; fi
-    gone=$((gone + 1))
-    [ $gone -lt 2 ] && continue
-    gone=0
-    preload
-  done
-) </dev/null >/dev/null 2>&1 &
-echo $! > $W
+rm -f $W
 exit 0
